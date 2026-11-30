@@ -1,8 +1,8 @@
 resource "openstack_compute_instance_v2" "instance" {
-  flavor_name = "d2-2"
+  flavor_name = "d2-4"
   key_pair    = "ssh"
   image_name  = "Debian 13"
-  name        = "Astro deploy"
+  name        = "Node-01"
   network {
     name = "Ext-Net"
   }

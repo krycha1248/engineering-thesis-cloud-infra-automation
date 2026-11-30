@@ -1,0 +1,22 @@
+# Custom FTP & ClamAV scanning configuration
+UseIPv6 off
+ServerName "FTP Server"
+Port 21
+
+DefaultRoot ~
+RequireValidShell on
+AllowOverwrite on
+Umask 022 022
+
+PassivePorts 40000 40100
+
+TransferLog /var/log/proftpd/xferlog
+SystemLog /var/log/proftpd/proftpd.log
+
+<IfModule mod_clamav.c>
+    ClamAV          on
+    ClamServer      127.0.0.1
+    ClamPort        3310
+    ClamFailsafe    off
+    ClamMaxSize     25 Mb
+</IfModule>

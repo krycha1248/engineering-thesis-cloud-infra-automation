@@ -1,8 +1,11 @@
 ---
-- name: Install dependencies
+- name: Install ProFTPD, mod_clamav, and ClamAV
   ansible.builtin.apt:
     name:
-      - vsftpd
+      - proftpd-core
+      - proftpd-mod-clamav
+      - clamav
+      - clamav-daemon
     state: present
     update_cache: true
 - name: Create FTP root directory
@@ -39,12 +42,97 @@
     path: "/etc/shells"
     line: "/usr/sbin/nologin"
     create: true
-- name: Pass vsftpd config
-  ansible.builtin.template:
-    src: vsftpd.conf.j2
-    dest: "/etc/vsftpd.conf"
+- name: Allow clamav user to access FTP group files
+  ansible.builtin.user:
+    name: clamav
+    groups: ftp_user
+    append: true
+- name: Check if AppArmor profile for clamd exists
+  ansible.builtin.stat:
+    path: /etc/apparmor.d/usr.sbin.clamd
+  register: clamd_apparmor_profile
+- name: Allow clamd to read /srv/ftp in AppArmor local override
+  ansible.builtin.lineinfile:
+    path: /etc/apparmor.d/local/usr.sbin.clamd
+    line: "/srv/ftp/** r,"
+    create: true
+    owner: root
+    group: root
     mode: "0644"
-  notify: Restart vsftpd
+  when: clamd_apparmor_profile.stat.exists
+  notify: Reload clamd AppArmor profile
+- name: Check if ClamAV virus database exists
+  ansible.builtin.find:
+    paths: /var/lib/clamav
+    patterns: "main.c[vl]d"
+  register: clamav_db
+- name: Download initial ClamAV virus database
+  when: clamav_db.matched == 0
+  block:
+    - name: Stop clamav-freshclam before manual update
+      ansible.builtin.service:
+        name: clamav-freshclam
+        state: stopped
+    - name: Run freshclam to fetch initial signatures
+      ansible.builtin.command:
+        cmd: freshclam
+      changed_when: true
+- name: Ensure clamav-freshclam is running and enabled
+  ansible.builtin.service:
+    name: clamav-freshclam
+    state: started
+    enabled: true
+- name: Configure ClamAV daemon TCP socket in clamd.conf
+  ansible.builtin.lineinfile:
+    path: /etc/clamav/clamd.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    state: present
+  loop:
+    - { regexp: '^#?TCPSocket\s+', line: 'TCPSocket 3310' }
+    - { regexp: '^#?TCPAddr\s+', line: 'TCPAddr 127.0.0.1' }
+  notify: Restart clamav-daemon
+- name: Create systemd drop-in directory for clamav-daemon.socket
+  ansible.builtin.file:
+    path: /etc/systemd/system/clamav-daemon.socket.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+- name: Configure systemd socket activation for ClamAV TCP port 3310
+  ansible.builtin.template:
+    src: clamav-tcp.conf.j2
+    dest: /etc/systemd/system/clamav-daemon.socket.d/tcp.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart clamav-daemon
+- name: Flush handlers to start ClamAV daemon before ProFTPD
+  ansible.builtin.meta: flush_handlers
+- name: Ensure ClamAV socket and daemon are running and enabled
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop:
+    - clamav-daemon.socket
+    - clamav-daemon.service
+- name: Enable mod_clamav in ProFTPD modules.conf
+  ansible.builtin.lineinfile:
+    path: /etc/proftpd/modules.conf
+    regexp: '^#?LoadModule\s+mod_clamav\.c'
+    line: 'LoadModule mod_clamav.c'
+    state: present
+  notify: Restart proftpd
+- name: Deploy ProFTPD FTP and ClamAV configuration
+  ansible.builtin.template:
+    src: proftpd-ftp.conf.j2
+    dest: /etc/proftpd/conf.d/ftp.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart proftpd
 - name: Open firewall ports
   ansible.builtin.iptables:
     chain: INPUT
