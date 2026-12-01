@@ -15,4 +15,5 @@
     - astro-deploy
     - mysql-deploy
     - ftp-deploy
+    - aide-deploy
 ...

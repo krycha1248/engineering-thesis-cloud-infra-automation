@@ -1,0 +1,5 @@
+---
+aide_mail_to: "root"
+aide_quiet_reports: "yes"
+aide_db_path: "/var/lib/aide/aide.db"
+...

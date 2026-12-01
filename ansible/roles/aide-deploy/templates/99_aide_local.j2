@@ -1,0 +1,13 @@
+# Custom AIDE rules for this server
+# Filename must match ^[a-zA-Z0-9_-]+$ for Debian @@x_include
+
+# Monitor deployed web applications (Astro + phpMyAdmin)
+/var/www Full
+
+# Exclude frequently changing application data directories
+!/srv/ftp/ftp_user/FTP
+!/var/lib/clamav
+!/var/lib/mysql
+!/var/lib/fail2ban
+!/var/mail
+!/var/spool/exim4

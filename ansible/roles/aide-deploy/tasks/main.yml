@@ -1,0 +1,44 @@
+---
+- name: Flush pending handlers from previous roles before AIDE setup
+  ansible.builtin.meta: flush_handlers
+- name: Install AIDE and mail utilities
+  ansible.builtin.apt:
+    name:
+      - aide
+      - aide-common
+      - mailutils
+    state: present
+    update_cache: true
+- name: Configure AIDE mail reporting in /etc/default/aide
+  ansible.builtin.lineinfile:
+    path: /etc/default/aide
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    state: present
+  loop:
+    - { regexp: '^#?MAILTO=', line: 'MAILTO={{ aide_mail_to }}' }
+    - { regexp: '^#?QUIETREPORTS=', line: 'QUIETREPORTS={{ aide_quiet_reports }}' }
+  register: aide_defaults
+- name: Deploy custom AIDE rules
+  ansible.builtin.template:
+    src: 99_aide_local.j2
+    dest: /etc/aide/aide.conf.d/99_aide_local
+    owner: root
+    group: root
+    mode: "0644"
+  register: aide_rules
+- name: Ensure default dailyaidecheck.timer is enabled and running
+  ansible.builtin.systemd:
+    name: dailyaidecheck.timer
+    state: started
+    enabled: true
+- name: Check if AIDE database already exists
+  ansible.builtin.stat:
+    path: "{{ aide_db_path }}"
+  register: aide_db
+- name: Initialize or update AIDE baseline database
+  ansible.builtin.command:
+    cmd: aideinit -y -f
+  when: not aide_db.stat.exists or aide_defaults.changed or aide_rules.changed
+  changed_when: true
+...
