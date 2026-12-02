@@ -124,7 +124,7 @@
     regexp: '^#?LoadModule\s+mod_clamav\.c'
     line: 'LoadModule mod_clamav.c'
     state: present
-  notify: Restart proftpd
+  notify: Restart ProFTPD
 - name: Deploy ProFTPD FTP and ClamAV configuration
   ansible.builtin.template:
     src: proftpd-ftp.conf.j2
@@ -132,8 +132,8 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart proftpd
-- name: Open firewall ports
+  notify: Restart ProFTPD
+- name: Allow FTP control, data, and passive ports in iptables
   ansible.builtin.iptables:
     chain: INPUT
     protocol: tcp
@@ -143,7 +143,7 @@
     - 20
     - 21
     - 40000:40100
-- name: Save iptables rules
+- name: Persist iptables firewall rules
   community.general.iptables_state:
     state: saved
     ip_version: "{{ item.version }}"

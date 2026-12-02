@@ -1,14 +1,14 @@
 ---
-- name: Deploy
+- name: Configure and deploy server infrastructure
   hosts: all
   remote_user: root
   become: true
   gather_facts: false
   pre_tasks:
-    - name: Wait for SSH
+    - name: Wait for SSH connection
       ansible.builtin.wait_for_connection:
         timeout: 300
-    - name: Get facts
+    - name: Gather system facts
       ansible.builtin.setup:
   roles:
     - debian-deploy

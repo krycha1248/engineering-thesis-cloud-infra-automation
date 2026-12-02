@@ -1,18 +1,18 @@
 ---
-- name: Sprawdzanie, czy użytkownik istnieje
+- name: Ensure administrative user and group exist
   block:
-    - name: Przywołanie bazy danych użytkowników
+    - name: Query system user database
       ansible.builtin.getent:
         database: passwd
-    - name: Przywołanie bazy danych grup
+    - name: Query system group database
       ansible.builtin.getent:
         database: group
-    - name: Dodawanie grupy usera, jeśli nie istnieje
+    - name: Create user primary group if missing
       ansible.builtin.group:
         name: "{{ username }}"
         state: present
       when: "username not in ansible_facts.getent_group"
-    - name: Dodawanie usera, jeśli nie ma go w bazie
+    - name: Create administrative user if missing
       ansible.builtin.user:
         name: "{{ username }}"
         group: "{{ username }}"
@@ -20,26 +20,26 @@
         password: "{{ password | string | password_hash('sha512') }}"
         shell: "/bin/bash"
       when: "username not in ansible_facts.getent_passwd"
-- name: Dodanie klucza ssh dla nowego użytkownika
+- name: Configure SSH authorized keys for administrative user
   ansible.posix.authorized_key:
     user: "{{ username }}"
     state: present
     path: "/home/{{ username }}/.ssh/authorized_keys"
     key: "{{ lookup('file', '~/.ssh/authorized_keys') }}"
-- name: Sudo bez hasła
+- name: Grant passwordless sudo privileges to administrative user
   ansible.builtin.lineinfile:
     path: /etc/sudoers
     insertafter: "See sudoers"
     line: "{{ username }} ALL=(ALL) NOPASSWD:ALL"
-- name: Instalacja fail2ban
+- name: Install Fail2Ban intrusion prevention service
   ansible.builtin.package:
     name: fail2ban
     state: present
-  notify: Autostart f2b
-- name: Instalacja i konfiguracja zsh i vims
+  notify: Enable and start Fail2Ban
+- name: Install and configure Zsh and Vim environment
   when: ansible_env['SHELL'] != "/usr/bin/zsh"
   block:
-    - name: Instalacja zsh i vima
+    - name: Install Zsh, Vim, and core CLI utilities
       ansible.builtin.package:
         name:
           - git
@@ -49,7 +49,7 @@
           - htop
         state: present
         update_cache: true
-    - name: Instalacja wtyczek + motywu
+    - name: Clone Oh My Zsh, plugins, and Powerlevel10k theme
       ansible.builtin.git:
         repo: "{{ item.repo }}"
         dest: "{{ item.name }}"
@@ -64,7 +64,7 @@
         - { repo: 'https://github.com/endaaman/lxd-completion-zsh.git', name: '/home/{{ username }}/.oh-my-zsh/custom/plugins/lxd-completion-zsh' }
         - { repo: 'https://github.com/zsh-users/zsh-syntax-highlighting.git', name: '/home/{{ username }}/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting' }
         - { repo: 'https://github.com/romkatv/powerlevel10k.git', name: '/home/{{ username }}/.oh-my-zsh/custom/themes/powerlevel10k' }
-    - name: Podrzucenie configów
+    - name: Deploy Zsh and Powerlevel10k configuration files
       ansible.builtin.copy:
         src: "{{ item.src }}"
         dest: "{{ item.dest }}"
@@ -72,11 +72,11 @@
       with_items:
         - { src: 'p10k', dest: '/home/{{ username }}/.p10k.zsh' }
         - { src: 'zshrc', dest: '/home/{{ username }}/.zshrc' }
-    - name: Zmiana powłoki usera
+    - name: Set Zsh as default login shell for administrative user
       ansible.builtin.user:
         name: "{{ username }}"
         shell: "/usr/bin/zsh"
-    - name: Pobieranie wtyczek vim
+    - name: Clone Vim plugins
       ansible.builtin.git:
         repo: "{{ item.repo }}"
         dest: "/home/{{ username }}/.vim/pack/vendor/start/{{ item.dest }}"
@@ -89,12 +89,12 @@
         - { repo: 'https://github.com/jiangmiao/auto-pairs.git', dest: 'vim-autopairs' }
         - { repo: 'https://github.com/dense-analysis/ale.git', dest: 'ale' }
         - { repo: 'https://github.com/tomasiser/vim-code-dark.git', dest: 'vim-code-dark' }
-    - name: Podrzucenie configu
+    - name: Deploy Vim configuration file
       ansible.builtin.copy:
         src: user_vim
         dest: "/home/{{ username }}/.vimrc"
         mode: "0644"
-    - name: Zminana uprawnień plików zsh i vim
+    - name: Set ownership on Zsh and Vim configuration files
       ansible.builtin.file:
         path: "/home/{{ username }}/{{ item.name }}"
         owner: "{{ username }}"
@@ -106,7 +106,7 @@
         - { name: '.p10k.zsh', recurse: 'false' }
         - { name: '.vimrc', recurse: 'false' }
         - { name: '.vim', recurse: 'true' }
-    - name: Tworzenie linków dla roota
+    - name: Symlink Zsh and Vim configuration files for root user
       ansible.builtin.file:
         src: "/home/{{ username }}/{{ item }}"
         dest: "/root/{{ item }}"
@@ -117,25 +117,25 @@
         - ".p10k.zsh"
         - ".vim"
         - ".vimrc"
-    - name: Zmiana powłoki roota
+    - name: Set Zsh as default login shell for root user
       ansible.builtin.user:
         name: root
         shell: "/usr/bin/zsh"
-- name: Podrzucenie configów
+- name: Deploy Fail2Ban jail.local configuration
   ansible.builtin.copy:
     src: "fail2ban.local"
     dest: "/etc/fail2ban/jail.local"
     mode: "0644"
     force: false
-  notify: Restart f2b
-- name: Konfiguracja firewalla
+  notify: Restart Fail2Ban
+- name: Configure base iptables firewall
   block:
-    - name: Instalacja pakietów
+    - name: Install iptables and iptables-persistent packages
       ansible.builtin.package:
         name:
           - iptables
           - iptables-persistent
-    - name: Zezwalanie na połączenia na lo
+    - name: Allow loopback interface traffic (IPv4 and IPv6)
       ansible.builtin.iptables:
         chain: INPUT
         in_interface: lo
@@ -144,7 +144,7 @@
       with_items:
         - ipv4
         - ipv6
-    - name: Zezwalanie na połączenia nawiązane (ipv4 + ipv6)
+    - name: Allow established and related connections (IPv4 and IPv6)
       ansible.builtin.iptables:
         chain: INPUT
         ctstate: ESTABLISHED,RELATED
@@ -153,13 +153,13 @@
       with_items:
         - ipv4
         - ipv6
-    - name: Zezwalanie na SSH
+    - name: Allow incoming SSH traffic (port 22/TCP)
       ansible.builtin.iptables:
         chain: INPUT
         protocol: tcp
         destination_port: 22
         jump: ACCEPT
-    - name: Zrzucanie reszty INPUT, FORWARD, ipv4, ipv6
+    - name: Set default DROP policy on INPUT and FORWARD chains (IPv4 and IPv6)
       ansible.builtin.iptables:
         chain: "{{ item[0] }}"
         policy: "DROP"
@@ -167,7 +167,7 @@
       with_nested:
         - ['INPUT', 'FORWARD']
         - ['ipv4', 'ipv6']
-    - name: Zapis iptables-persistent
+    - name: Persist iptables firewall rules
       community.general.iptables_state:
         state: saved
         ip_version: "{{ item.version }}"

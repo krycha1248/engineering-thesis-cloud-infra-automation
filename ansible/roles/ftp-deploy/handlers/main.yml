@@ -12,7 +12,7 @@
   loop:
     - clamav-daemon.socket
     - clamav-daemon.service
-- name: Restart proftpd
+- name: Restart ProFTPD
   ansible.builtin.service:
     name: proftpd
     state: restarted

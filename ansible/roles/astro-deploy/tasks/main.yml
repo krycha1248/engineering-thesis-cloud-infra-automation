@@ -1,5 +1,5 @@
 ---
-- name: Install dependencies
+- name: Install NodeSource prerequisites and rsync
   ansible.builtin.apt:
     name:
       - ca-certificates
@@ -8,12 +8,12 @@
       - rsync
     state: present
     update_cache: true
-- name: Download NodeSource GPG key
+- name: Download NodeSource GPG signing key
   ansible.builtin.get_url:
     url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
     dest: /usr/share/keyrings/nodesource.gpg
     mode: '0644'
-- name: Add Node.js 24 repository
+- name: Add Node.js 24 APT repository
   ansible.builtin.apt_repository:
     repo: "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main"
     filename: nodesource
@@ -33,17 +33,17 @@
   when: pnpm_check.rc != 0
   changed_when: pnpm_check.rc != 0
   become: true
-- name: Clone Astro repo
+- name: Clone Astro application repository
   ansible.builtin.git:
     single_branch: true
     version: master
     dest: /tmp/my-website
     repo: https://github.com/krycha1248/my-website.git
-- name: Run pnpm install
+- name: Install Astro project dependencies via pnpm
   community.general.npm:
     path: /tmp/my-website
     executable: /usr/bin/pnpm
-- name: Build npm package
+- name: Build Astro static application
   ansible.builtin.command: "pnpm run build"
   args:
     chdir: /tmp/my-website
@@ -52,18 +52,18 @@
   when: not lookup('file', '/tmp/my-website/dist', errors='ignore')
   environment:
     PUBLIC_SITE_URL: "https://{{ app_domain_name }}"
-- name: Remove htaccess file
+- name: Remove .htaccess file from build output
   ansible.builtin.file:
     state: absent
     path: /tmp/my-website/dist/.htaccess
-- name: Ensure target directory exists
+- name: Ensure Apache2 document root directory exists
   ansible.builtin.file:
     path: "/var/www/{{ app_domain_name }}"
     state: directory
     owner: www-data
     group: www-data
     mode: '0750'
-- name: Deploy Astro build (dist) to /var/www/
+- name: Deploy Astro build artifacts to /var/www
   ansible.posix.synchronize:
     src: /tmp/my-website/dist/
     dest: "/var/www/{{ app_domain_name }}/"
@@ -73,27 +73,27 @@
       - "--chmod=Du=rwx,Dg=rx,Do=,Fu=rw,Fg=r,Fo="
       - "--chown=www-data:www-data"
   delegate_to: "{{ inventory_hostname }}"
-- name: Remove source directory after deploy
+- name: Remove temporary Astro source directory
   ansible.builtin.file:
     path: /tmp/my-website
     state: absent
-- name: Install apache2 web server
+- name: Install Apache2 web server
   ansible.builtin.package:
     name: apache2
     state: present
-  notify: Autostart apache2
-- name: Pass apache2 config
+  notify: Enable and start Apache2
+- name: Deploy Apache2 virtual host configuration for Astro
   ansible.builtin.template:
     src: apache2.conf.j2
     dest: "/etc/apache2/sites-available/{{ app_domain_name }}.conf"
     mode: "0644"
-- name: Enable config
+- name: Enable Apache2 virtual host for Astro
   ansible.builtin.file:
     src: "/etc/apache2/sites-available/{{ app_domain_name }}.conf"
     dest: "/etc/apache2/sites-enabled/{{ app_domain_name }}.conf"
     state: link
-  notify: Restart apache2
-- name: Open firewall ports
+  notify: Restart Apache2
+- name: Allow HTTP and HTTPS traffic in iptables
   ansible.builtin.iptables:
     chain: INPUT
     protocol: tcp
@@ -102,7 +102,7 @@
   with_items:
     - 80
     - 443
-- name: Save iptables rules
+- name: Persist iptables firewall rules
   community.general.iptables_state:
     state: saved
     ip_version: "{{ item.version }}"

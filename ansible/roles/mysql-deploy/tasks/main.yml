@@ -1,5 +1,5 @@
 ---
-- name: Install required packages
+- name: Install MariaDB, PHP, and required extensions
   ansible.builtin.apt:
     name:
       - mariadb-server
@@ -16,33 +16,33 @@
       - php-curl
     state: present
     update_cache: true
-  notify: 
-    - Autostart mysql
-- name: Create MySQL database
+  notify:
+    - Enable and start MariaDB
+- name: Create MariaDB application database
   ansible.builtin.mysql_db:
     login_unix_socket: /var/run/mysqld/mysqld.sock
     name: "test_db"
     state: present
-- name: Create MySQL user
+- name: Create MariaDB application user
   ansible.builtin.mysql_user:
     login_unix_socket: /var/run/mysqld/mysqld.sock
     name: "test_user"
     password: "test_password"
     priv: "test_db.*:ALL"
     state: present
-- name: Download phpmyadmin archive
+- name: Download phpMyAdmin archive
   ansible.builtin.get_url:
     url: https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.tar.gz
     dest: /tmp/phpmyadmin.tar.gz
     mode: '0640'
-- name: Ensure target directory exists
+- name: Ensure phpMyAdmin target directory exists
   ansible.builtin.file:
     path: "/var/www/{{ pma_domain_name }}"
     state: directory
     owner: www-data
     group: www-data
     mode: '0750'
-- name: Extract phpmyadmin
+- name: Extract phpMyAdmin archive
   ansible.builtin.unarchive:
     src: /tmp/phpmyadmin.tar.gz
     dest: "/var/www/{{ pma_domain_name }}"
@@ -52,7 +52,7 @@
     remote_src: true
     extra_opts:
       - --strip-components=1
-- name: Create config file
+- name: Create phpMyAdmin configuration file from sample
   register: config_file
   ansible.builtin.copy:
     src: "/var/www/{{ pma_domain_name }}/config.sample.inc.php"
@@ -62,32 +62,32 @@
     group: www-data
     remote_src: true
     force: false
-- name: Set config values
+- name: Configure phpMyAdmin blowfish secret
   when: config_file.changed
   ansible.builtin.lineinfile:
     path: "/var/www/{{ pma_domain_name }}/config.inc.php"
     regexp: "{{ item.regexp }}"
     line: "{{ item.line }}"
     create: true
-  with_items: 
+  with_items:
     - { regexp: '.*blowfish_secret.*', line: "$cfg['blowfish_secret'] = '{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}';" }
-- name: Install apache2 web server
+- name: Install Apache2 web server
   ansible.builtin.package:
     name: apache2
     state: present
-  notify: Autostart apache2
-- name: Pass apache2 config
+  notify: Enable and start Apache2
+- name: Deploy Apache2 virtual host configuration for phpMyAdmin
   ansible.builtin.template:
     src: apache2.conf.j2
     dest: "/etc/apache2/sites-available/{{ pma_domain_name }}.conf"
     mode: "0644"
-- name: Enable config
+- name: Enable Apache2 virtual host for phpMyAdmin
   ansible.builtin.file:
     src: "/etc/apache2/sites-available/{{ pma_domain_name }}.conf"
     dest: "/etc/apache2/sites-enabled/{{ pma_domain_name }}.conf"
     state: link
-  notify: Restart apache2
-- name: Open firewall ports
+  notify: Restart Apache2
+- name: Allow HTTP and HTTPS traffic in iptables
   ansible.builtin.iptables:
     chain: INPUT
     protocol: tcp
@@ -96,7 +96,7 @@
   with_items:
     - 80
     - 443
-- name: Save iptables rules
+- name: Persist iptables firewall rules
   community.general.iptables_state:
     state: saved
     ip_version: "{{ item.version }}"
