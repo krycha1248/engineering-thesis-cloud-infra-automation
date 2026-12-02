@@ -15,6 +15,7 @@ resource "ansible_playbook" "playbook" {
   extra_vars = {
     app_domain_name              = cloudflare_dns_record.appRecordA.name
     pma_domain_name              = cloudflare_dns_record.pmaRecordA.name
+    ftp_domain_name              = cloudflare_dns_record.ftpRecordA.name
     become                       = true
     ansible_user                 = "debian"
     ansible_ssh_private_key_file = "~/ssh_klucz"
